@@ -1,0 +1,102 @@
+/* src/app/components/ui/LoadingSpinner.module.css */
+.spinner {
+  display: inline-block;
+}
+
+.spinnerInner {
+  display: inline-block;
+  position: relative;
+}
+
+.spinnerInner div {
+  box-sizing: border-box;
+  display: block;
+  position: absolute;
+  border: 3px solid transparent;
+  border-radius: 50%;
+  animation: spinner 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+  border-top-color: currentColor;
+}
+
+.spinnerInner div:nth-child(1) {
+  animation-delay: -0.45s;
+}
+
+.spinnerInner div:nth-child(2) {
+  animation-delay: -0.3s;
+}
+
+.spinnerInner div:nth-child(3) {
+  animation-delay: -0.15s;
+}
+
+/* Sizes */
+.small .spinnerInner {
+  width: 20px;
+  height: 20px;
+}
+
+.small .spinnerInner div {
+  width: 16px;
+  height: 16px;
+  margin: 2px;
+  border-width: 2px;
+}
+
+.medium .spinnerInner {
+  width: 32px;
+  height: 32px;
+}
+
+.medium .spinnerInner div {
+  width: 24px;
+  height: 24px;
+  margin: 4px;
+  border-width: 3px;
+}
+
+.large .spinnerInner {
+  width: 48px;
+  height: 48px;
+}
+
+.large .spinnerInner div {
+  width: 40px;
+  height: 40px;
+  margin: 4px;
+  border-width: 4px;
+}
+
+/* Colors */
+.primary {
+  color: var(--primary);
+}
+
+.secondary {
+  color: var(--secondary);
+}
+
+.success {
+  color: var(--success);
+}
+
+.warning {
+  color: var(--warning);
+}
+
+.danger {
+  color: var(--danger);
+}
+
+.white {
+  color: white;
+}
+
+@keyframes spinner {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
