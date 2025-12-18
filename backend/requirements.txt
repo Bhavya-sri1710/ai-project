@@ -1,0 +1,47 @@
+# FastAPI and server
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+python-multipart==0.0.12
+
+# Database
+sqlalchemy==2.0.36
+psycopg2-binary==2.9.10
+alembic==1.14.0
+
+# Pydantic (updated for Python 3.13 compatibility)
+pydantic==2.10.3
+pydantic-settings==2.6.1
+email-validator==2.2.0
+
+# Google Gemini
+google-generativeai==0.3.1
+
+# Document parsing
+PyPDF2==3.0.1
+python-docx==1.1.0
+
+# NLP (optional, for advanced features)
+# spacy==3.7.2
+
+# Authentication
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+
+# Redis (for caching and queues)
+redis==5.0.1
+
+# File handling
+python-magic==0.4.27
+
+# HTTP client
+httpx==0.25.2
+
+# Testing
+pytest==7.4.3
+pytest-asyncio==0.21.1
+pytest-cov==4.1.0
+
+# Code quality
+black==23.11.0
+flake8==6.1.0
+mypy==1.7.1
