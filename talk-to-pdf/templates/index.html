@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Talk to PDF</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app-layout">
+
+  <!-- ===================== SIDEBAR ===================== -->
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <h2>Your PDFs</h2>
+    </div>
+
+    <!-- Upload zone -->
+    <div class="upload-zone" id="uploadZone">
+      <input type="file" id="fileInput" accept=".pdf" hidden>
+      <div class="upload-icon-wrap">&#8679;</div>
+      <p>
+        <span class="upload-link" id="uploadLink">Click to upload</span>
+        or drag &amp; drop<br>PDF files here
+      </p>
+      <div class="upload-status" id="uploadStatus"></div>
+    </div>
+
+    <!-- PDF list -->
+    <div class="pdf-list" id="pdfList"></div>
+  </aside>
+
+  <!-- ===================== MAIN AREA ===================== -->
+  <main class="main-area">
+
+    <!-- Empty state -->
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon-wrap">&#128196;</div>
+      <h3>No PDF selected</h3>
+      <p>Upload a PDF from the sidebar to start asking questions.</p>
+    </div>
+
+    <!-- Chat panel (shown after PDF selected) -->
+    <div class="chat-panel" id="chatPanel" style="display:none; flex-direction:column;">
+
+      <!-- Header -->
+      <div class="chat-header">
+        <div class="chat-header-left">
+          <div class="header-pdf-badge">PDF</div>
+          <div>
+            <div id="chatHeaderName"></div>
+            <div id="chatHeaderMeta"></div>
+          </div>
+        </div>
+        <div class="status-pill">
+          <span class="status-dot"></span>
+          Ready to chat
+        </div>
+      </div>
+
+      <!-- Messages -->
+      <div class="messages-wrap" id="messagesWrap"></div>
+
+      <!-- Quick action buttons -->
+      <div class="quick-actions" id="quickActions"></div>
+
+      <!-- Input bar -->
+      <div class="input-bar">
+        <input type="text" id="questionInput" placeholder="Ask a question about your PDF..." autocomplete="off">
+        <button class="send-btn" id="sendBtn" title="Send">&#10148;</button>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<script>
+// ================================================================
+// State & Configuration
+// ================================================================
+let currentPdf   = null;
+let isLoading    = false;
+const histories  = {}; // { pdfName: [{role, text, pages}] }
+let appConfig    = {};
+
+// ================================================================
+// Initialize App
+// ================================================================
+async function initializeApp() {
+  try {
+    const response = await fetch('/config');
+    appConfig = await response.json();
+  } catch (e) {
+    console.error('Failed to load config:', e);
+    appConfig = {
+      quick_actions: ["Summarize", "Ask a question"],
+      greeting_message: "Hi! I've read your PDF. Ask me anything about it."
+    };
+  }
+  initalizeDOMListeners();
+}
+
+function initalizeDOMListeners() {
+  // Drag & drop on upload zone
+  const zone = document.getElementById('uploadZone');
+  zone.addEventListener('dragover',  e => { e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop',      e => { e.preventDefault(); zone.classList.remove('drag-over'); handleFiles(e.dataTransfer.files); });
+  zone.addEventListener('click',     () => document.getElementById('fileInput').click());
+
+  document.getElementById('uploadLink').addEventListener('click', e => { e.stopPropagation(); document.getElementById('fileInput').click(); });
+  document.getElementById('fileInput').addEventListener('change', e => { handleFiles(e.target.files); e.target.value = ''; });
+
+  document.getElementById('questionInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendQuestion(); }
+  });
+  document.getElementById('sendBtn').addEventListener('click', sendQuestion);
+}
+
+// ================================================================
+// Document Ready
+// ================================================================
+document.addEventListener('DOMContentLoaded', initializeApp);
+
+// ================================================================
+// Upload
+// ================================================================
+function handleFiles(files) {
+  if (!files || !files.length) return;
+  const file = files[0];
+  if (!file.name.toLowerCase().endsWith('.pdf')) { showStatus('Only PDF files are allowed.', 'error'); return; }
+  uploadFile(file);
+}
+
+function uploadFile(file) {
+  showStatus('Processing PDF…', 'loading');
+
+  const fd = new FormData();
+  fd.append('pdf', file);
+
+  fetch('/upload', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .then(data => {
+      if (data.error) {
+        showStatus(data.error, 'error');
+      } else {
+        showStatus('✓ ' + data.name, 'success');
+        addPdfToSidebar(data.name, data.page_count, data.file_size);
+        selectPdf(data.name, data.page_count);
+      }
+    })
+    .catch(() => showStatus('Upload failed. Check the server.', 'error'));
+}
+
+function showStatus(msg, type) {
+  const el = document.getElementById('uploadStatus');
+  el.textContent = msg;
+  el.className   = 'upload-status ' + type;
+  if (type === 'success') setTimeout(() => { el.className = 'upload-status'; }, 3500);
+}
+
+// ================================================================
+// Sidebar
+// ================================================================
+function addPdfToSidebar(name, pageCount, fileSize) {
+  const id = 'pdfitem-' + CSS.escape(name);
+  const existing = document.getElementById(id);
+  if (existing) existing.remove();
+
+  const meta = [fileSize, pageCount + ' pages'].filter(Boolean).join(' · ');
+
+  const item = document.createElement('div');
+  item.className = 'pdf-item';
+  item.id        = id;
+  item.innerHTML =
+    '<div class="pdf-red-badge">PDF</div>' +
+    '<div class="pdf-info">' +
+      '<div class="pdf-name">' + esc(name) + '</div>' +
+      '<div class="pdf-meta">' + esc(meta) + '</div>' +
+    '</div>';
+  item.addEventListener('click', () => selectPdf(name, pageCount));
+  document.getElementById('pdfList').appendChild(item);
+}
+
+// ================================================================
+// Select PDF
+// ================================================================
+function selectPdf(name, pageCount) {
+  currentPdf = name;
+
+  document.querySelectorAll('.pdf-item').forEach(el => el.classList.remove('active'));
+  const item = document.getElementById('pdfitem-' + CSS.escape(name));
+  if (item) item.classList.add('active');
+
+  document.getElementById('emptyState').style.display   = 'none';
+  document.getElementById('chatPanel').style.display    = 'flex';
+
+  document.getElementById('chatHeaderName').textContent = name;
+  document.getElementById('chatHeaderMeta').textContent = pageCount + ' pages · ready to chat';
+
+  // Create quick action buttons dynamically
+  createQuickActionButtons();
+
+  const wrap = document.getElementById('messagesWrap');
+  wrap.innerHTML = '';
+
+  // Greeting bubble with dynamic message
+  const greetingMsg = appConfig.greeting_message || "Hi! I've read your PDF. Ask me anything about it.";
+  appendAiBubble(greetingMsg, []);
+
+  // Replay history
+  if (!histories[name]) histories[name] = [];
+  histories[name].forEach(m => {
+    if (m.role === 'user') appendUserBubble(m.text);
+    else                   appendAiBubble(m.text, m.pages || []);
+  });
+}
+
+// ================================================================
+// Create Quick Action Buttons Dynamically
+// ================================================================
+function createQuickActionButtons() {
+  const container = document.getElementById('quickActions');
+  container.innerHTML = '';
+  
+  const actions = appConfig.quick_actions || [];
+  actions.forEach(action => {
+    const btn = document.createElement('button');
+    btn.className = 'quick-btn';
+    btn.textContent = action;
+    btn.onclick = () => quickAsk(action);
+    container.appendChild(btn);
+  });
+  
+  container.style.display = actions.length > 0 ? 'flex' : 'none';
+}
+
+// ================================================================
+// Messaging
+// ================================================================
+function appendUserBubble(text) {
+  const wrap = document.getElementById('messagesWrap');
+  const div  = document.createElement('div');
+  div.className = 'message user-msg';
+  div.innerHTML =
+    '<div class="avatar user-avatar">U</div>' +
+    '<div class="bubble user-bubble">' + esc(text) + '</div>';
+  wrap.appendChild(div);
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
+function appendAiBubble(text, pages) {
+  const wrap = document.getElementById('messagesWrap');
+  const div  = document.createElement('div');
+  div.className = 'message ai-msg';
+
+  let tagsHtml = '';
+  if (pages && pages.length) {
+    tagsHtml = '<div class="source-tags">' +
+      pages.map(p => '<span class="source-tag"><span class="source-dot"></span>Page ' + p + '</span>').join('') +
+      '</div>';
+  }
+
+  div.innerHTML =
+    '<div class="avatar ai-avatar">AI</div>' +
+    '<div>' +
+      '<div class="bubble ai-bubble">' + fmt(text) + '</div>' +
+      tagsHtml +
+    '</div>';
+  wrap.appendChild(div);
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
+function showLoadingBubble() {
+  const wrap = document.getElementById('messagesWrap');
+  const div  = document.createElement('div');
+  div.className = 'message ai-msg';
+  div.id        = 'loadingBubble';
+  div.innerHTML =
+    '<div class="avatar ai-avatar">AI</div>' +
+    '<div class="bubble ai-bubble">' +
+      '<div class="loading-dots"><span></span><span></span><span></span></div>' +
+    '</div>';
+  wrap.appendChild(div);
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
+function removeLoadingBubble() {
+  const el = document.getElementById('loadingBubble');
+  if (el) el.remove();
+}
+
+// ================================================================
+// Ask
+// ================================================================
+function sendQuestion() {
+  if (isLoading || !currentPdf) return;
+  const input    = document.getElementById('questionInput');
+  const question = input.value.trim();
+  if (!question) return;
+
+  input.value = '';
+  isLoading   = true;
+  document.getElementById('sendBtn').disabled = true;
+  document.getElementById('quickActions').innerHTML = '';
+
+  appendUserBubble(question);
+  histories[currentPdf].push({ role: 'user', text: question });
+
+  showLoadingBubble();
+
+  fetch('/ask', {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ question, pdf_name: currentPdf })
+  })
+  .then(r => r.json())
+  .then(data => {
+    removeLoadingBubble();
+    const answer = data.answer || 'No answer found.';
+    const pages  = data.pages  || [];
+    appendAiBubble(answer, pages);
+    histories[currentPdf].push({ role: 'ai', text: answer, pages });
+  })
+  .catch(() => {
+    removeLoadingBubble();
+    appendAiBubble('Unable to reach the server. Please try again.', []);
+  })
+  .finally(() => {
+    isLoading = false;
+    document.getElementById('sendBtn').disabled = false;
+  });
+}
+
+function quickAsk(question) {
+  document.getElementById('questionInput').value = question;
+  sendQuestion();
+}
+
+// ================================================================
+// Helpers
+// ================================================================
+function esc(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Basic markdown: **bold**, newlines → <br>
+function fmt(text) {
+  return esc(text)
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\n/g, '<br>');
+}
+</script>
+</body>
+</html>

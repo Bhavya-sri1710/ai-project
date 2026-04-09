@@ -1,0 +1,10 @@
+flask
+pdfplumber
+pytesseract
+Pillow
+faiss-cpu
+numpy
+sentence-transformers
+google-genai
+werkzeug
+python-dotenv
